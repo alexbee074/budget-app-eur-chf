@@ -118,7 +118,7 @@ function loans(mode){const L=S.loans||[],e=L.find(l=>l.id===edit)||{};
  return`<form class="card" id="loan"><b>${e.id?'Modifier le prêt':'Ajouter un prêt'}</b><input name="name" placeholder="Prêt étudiant, auto…" value="${esc(e.name||'')}" required>
  <select name="cur"><option ${e.cur==='EUR'||!e.id?'selected':''}>EUR</option><option ${e.cur==='CHF'?'selected':''}>CHF</option></select>
  ${f('init','Montant emprunté',e.init)}${f('left','Restant dû aujourd’hui (mois affiché)',e.id?Math.round(loanAt(e,month).b):'')}${f('pay','Mensualité',e.pay)}${f('rate','Taux annuel (%)',e.rate)}<label class="m">Jour du prélèvement (facultatif)</label><input name="day" type="number" min="1" max="31" value="${e.day||''}"><button>Enregistrer</button></form>`+L.map(card).join('')}
-function stats(m){const inc=sum('in',m),fix=sum('fix',m)+loanPay(m),vr=sum('var',m),sav=sum('sav',m),cap=inc-fix-vr;return{inc,fix,vr,sav,cap,rate:inc>0?cap/inc*100:null}}
+function stats(m){const inc=sum('in',m),fix=sum('fix',m)+loanPay(m),sav=sum('sav',m);return{inc,fix,sav}}
 function level(r){if(r===null)return'À démarrer';if(r<0)return'Dans le rouge';if(r<10)return'Juste';if(r<20)return'Correct';return'Solide'}
 function streak(){let n=0,m=month;if(m===ym(new Date()))m=shift(m,-1);
  while(n<600){const s=stats(m);if(s.rate===null||s.sav/s.inc*100<S.goal)break;n++;m=shift(m,-1)}return n}
@@ -133,7 +133,7 @@ function form(types,rec){return`<form class="card" id="add">
 <select name="cur"><option>CHF</option><option ${types[0]==='sav'?'selected':''}>EUR</option></select>
 <select name="every">${rec?'<option value="1">Chaque mois</option><option value="3">Chaque trimestre</option><option value="12">Chaque année</option><option value="0">Ce mois seulement</option>':'<option value="0">Ce mois seulement</option><option value="1">Chaque mois</option>'}</select>
 ${rec?'<input name="day" type="number" min="1" max="31" placeholder="Jour du mois (facultatif)">':''}<button>Ajouter</button></form>`}
-const SUBS=[['in','Revenus'],['fix','Charges'],['var','Dépenses'],['sav','Épargne'],['pret','Prêts'],['cpt','Comptes'],['obj','Objectifs']];
+const SUBS=[['in','Revenus'],['fix','Coûts fixes'],['sav','Épargne'],['pret','Prêts'],['cpt','Comptes'],['obj','Objectifs']];
 let part='in',mod=null,gmod=null;
 const PRESETS={in:[['Salaire',1],['13e salaire',0],['Bonus',0]],fix:[['Impôts (provision)',1],['Assurance maladie',1],['Loyer',1]]};
 const presets=k=>`<div class="chips">${PRESETS[k].map(([n,e])=>`<button type="button" data-preset="${n}" data-every="${e}">+ ${n}</button>`).join('')}</div>`;
@@ -163,14 +163,14 @@ function input(){let h=`<div class="chips">${SUBS.map(([k,n])=>`<button data-par
  if(part==='obj')h+=goalForm()+goalCards(true);
  if(part==='in')h+=presets('in')+form(['in'],true)+block('in');
  if(part==='fix')h+=presets('fix')+form(['fix'],true)+block('fix')+'<div class="card m">Les mensualités de prêts sont ajoutées automatiquement : ne les saisis pas ici.</div>';
- if(part==='var')h+=`<div class="card"><b>Budget du quotidien par mois</b><p class="m">Courses, essence, restos, sorties : tout ce qui n’est pas prélevé.</p><input data-env="a" inputmode="decimal" placeholder="Montant" value="${S.env?.a||''}"><p></p><select data-env="c"><option ${S.env?.c!=='CHF'?'selected':''}>EUR</option><option ${S.env?.c==='CHF'?'selected':''}>CHF</option></select></div>`+form(['var'],false)+block('var');
+
  if(part==='sav')h+=form(['sav','out'],true)+block('sav')+block('out')+'<div class="card m">« Chaque mois » = virement automatique. Crée aussi l’ordre permanent dans ta banque.</div>';
  if(part==='pret')h+=loans('input');
  if(part==='cpt')h+=`<div class="card"><b>Solde avant tes premiers versements</b>${Object.entries(SUP).map(([k,x])=>`<label class="m">${x[0]} (${x[2]})</label><input data-open="${k}" inputmode="decimal" value="${(S.open||{})[k]||''}" placeholder="0">`).join('')}</div>`+accForm()+valForm();
  return h}
 const PER=[[0,1,'Ce mois'],[1,3,'3 mois'],[1,6,'6 mois']];
 function period(skip,n){const ms=[...Array(n)].map((_,k)=>shift(month,-k-skip)).filter(m=>sum('in',m)>0);
- const add=f=>ms.reduce((a,m)=>a+f(m),0);return{n:ms.length,inc:add(m=>sum('in',m)),fix:add(m=>stats(m).fix),vr:add(m=>sum('var',m)),sav:add(m=>sum('sav',m)),loan:add(loanPay)}}
+ const add=f=>ms.reduce((a,m)=>a+f(m),0);return{n:ms.length,inc:add(m=>sum('in',m)),fix:add(m=>stats(m).fix),sav:add(m=>sum('sav',m)),loan:add(loanPay)}}
 function cashNow(){const past=months();return['liv','chf'].reduce((a,k)=>a+opening(k)+past.reduce((b,m)=>b+bySup(k,m),0),0)}
 /* check = [libellé, fonction(période) -> valeur, test, format] */
 function live(checks){const P=PER.map(([a,n])=>period(a,n));
@@ -178,10 +178,9 @@ function live(checks){const P=PER.map(([a,n])=>period(a,n));
 const th=(t,txt,f,extra='')=>`<div class="card"><b>${t}</b><p>${txt}</p>${f?`<div class="f">${f}</div>`:''}${extra}</div>`;
 function guide(){const have=period(1,6).n,dec=x=>x.toFixed(1).replace('.',',')+' mois';
  return`<p class="m">« Ce mois » est en cours. 3 et 6 mois = mois complets précédents. ✓ = repère respecté, ✗ = à corriger. ${have<6?'Seulement '+have+' mois complet(s) pour l’instant.':''}</p>`
- +th('Règle 50 / 30 / 20','50 % du revenu pour les besoins (charges fixes), 30 % pour les envies (dépenses), au moins 20 % pour l’épargne.','',live([['Besoins ≤ 50 %',q=>q.fix/q.inc*100,x=>x<=50],['Envies ≤ 30 %',q=>q.vr/q.inc*100,x=>x<=30],['Épargne ≥ 20 %',q=>q.sav/q.inc*100,x=>x>=20]]))
+ +th('Règle 50 / 30 / 20','Un repère : 50 % du revenu maximum pour les coûts fixes, 20 % minimum pour l’épargne, et le reste pour vivre.','',live([['Coûts fixes ≤ 50 %',q=>q.fix/q.inc*100,x=>x<=50],['Épargne ≥ 20 %',q=>q.sav/q.inc*100,x=>x>=20]]))
  +th('Se payer en premier','Mettre de côté dès que le salaire arrive, puis vivre avec le reste.','Taux réel = Épargne versée ÷ Revenus',live([['Objectif '+S.goal+' %',q=>q.sav/q.inc*100,x=>x>=S.goal]]))
- +th('Vivre sous ses moyens','Les sorties et l’épargne ne doivent pas dépasser les revenus.','Reste = Revenus − Charges − Dépenses − Épargne',live([['Reste ≥ 0',q=>(q.inc-q.fix-q.vr-q.sav)/q.n,x=>x>=0,fmt]])+'<p class="m">Moyenne par mois.</p>')
- +th('Épargne de précaution','Garder 3 à 6 mois de dépenses disponibles.','Mois couverts = (Livret A + épargne CHF) ÷ Dépenses mensuelles moyennes',live([['Au moins 3 mois',q=>cashNow()/((q.fix+q.vr)/q.n),x=>x>=3,dec]]))
+ +th('Épargne de précaution','Garder de quoi payer 3 à 6 mois de coûts fixes, au minimum.','Mois couverts = (Livret A + épargne CHF) ÷ Coûts fixes mensuels',live([['Au moins 3 mois',q=>cashNow()/(q.fix/q.n),x=>x>=3,dec]]))
  +th('Taux d’endettement','Les banques françaises plafonnent en général à 35 %, assurance comprise.','Mensualités de crédit ÷ Revenus',live([['≤ 35 %',q=>q.loan/q.inc*100,x=>x<=35]]))
  +`<h3>Les autres grandes idées</h3>`
  +th('Intérêts composés','Les gains produisent eux-mêmes des gains : la durée compte énormément.','VF = C(1+i)ⁿ + M × ((1+i)ⁿ − 1) ÷ i')
@@ -193,30 +192,25 @@ function guide(){const have=period(1,6).n,dec=x=>x.toFixed(1).replace('.',',')+'
  +th('Investissement régulier (DCA)','Investir un montant fixe à intervalle fixe, sans chercher le bon moment.')
  +th('Rembourser ou investir ?','Rembourser par anticipation rapporte le taux du prêt, sans risque. À comparer au rendement net espéré, non garanti, et aux pénalités.')
  +th('Règle des 4 %','Repère issu d’études sur les marchés américains, sans garantie.','Capital visé ≈ 25 × dépenses annuelles')}
-/* enveloppe du quotidien : montant mensuel prévu pour ce qui n'est pas prélevé */
-const envelope=()=>S.env?conv(S.env.a,S.env.c):0;
-function plan(m){const s=stats(m),e=envelope(),daily=m>=nowM()?Math.max(e,s.vr):(s.vr||e),can=s.inc-s.fix-daily;
- return{...s,e,daily,can,canRate:s.inc>0?can/s.inc*100:null,doneRate:s.inc>0?s.sav/s.inc*100:null}}
+function plan(m){const s=stats(m);return{...s,target:s.inc*S.goal/100,doneRate:s.inc>0?s.sav/s.inc*100:null}}
 const rate=x=>x===null?'—':pc(x);
 function backupDue(){return S.items.some(i=>!i.demo)&&(!S.lastBackup||Date.now()-S.lastBackup>7*864e5)}
-function envCard(q){if(!q.e)return`<div class="card"><b>Dépenses du quotidien</b><p class="m">Fixe un montant mensuel réaliste (courses, essence, sorties) pour voir ce que tu peux vraiment épargner.</p><button data-go="var">Fixer mon budget</button></div>`;
- const left=q.e-q.vr,today=new Date(),days=new Date(today.getFullYear(),today.getMonth()+1,0).getDate()-today.getDate()+1;
- return`<div class="card"><div class="m">Dépenses du quotidien</div><div class="big ${left<0?'r':''}">${fmt(left)}</div><div class="m">${left<0?'de dépassement':'restants'} sur ${fmt(q.e)}</div><div class="bar"><i style="width:${Math.min(100,q.vr/q.e*100)}%;background:var(--${left<0?'r':'a'})"></i></div>${month===nowM()&&left>0?line('Par jour jusqu’à la fin du mois',fmt(left/days)):''}<button data-go="var">+ Ajouter une dépense</button></div>`}
-function home(){const q=plan(month),gap=q.can-q.sav;
+function home(){const q=plan(month),gap=q.target-q.sav;
  const pending=list('sav').filter(i=>!due(i,month)).reduce((a,i)=>a+monthly(i),0);
  const ms=[...Array(12)].map((_,k)=>shift(month,k-11)).map(m=>[m,plan(m)]).filter(x=>x[1].inc>0);
- const max=Math.max(1,...ms.map(x=>Math.max(x[1].can,x[1].sav)));
+ const max=Math.max(1,...ms.map(x=>Math.max(x[1].target,x[1].sav)));
  const name=m=>new Date(m+'-15').toLocaleDateString('fr-FR',{month:'short'});
  let cum=0;const hist=ms.map(([m,x])=>{cum+=x.sav;return[m,x,cum]}).reverse();
- return`<div class="card"><div class="duo"><div><div class="m">Possible</div><div class="big">${rate(q.canRate)}</div><b>${q.inc?fmt(q.can):''}</b></div><div><div class="m">${month===nowM()?'Réalisé à ce jour':'Réalisé'}</div><div class="big ${q.doneRate!==null&&q.doneRate>=S.goal?'g':''}">${rate(q.doneRate)}</div><b>${q.inc?fmt(q.sav):''}</b></div></div>
- <div class="bar"><i style="width:${q.can>0?Math.min(100,q.sav/q.can*100):0}%"></i></div>
- <div class="m">${!q.inc?'Ajoute tes revenus dans Saisie.':gap>0?'Encore '+fmt(gap)+' à mettre de côté pour atteindre ton possible.':'Tu as épargné tout ton possible ce mois.'}${pending?' Virements à venir : '+fmt(pending)+'.':''}</div>
- <div class="m">Objectif ${S.goal} %</div></div>
+ const ok=q.inc>0&&gap<=0,extra=gap-pending;
+ return`<div class="card"><div class="m">Épargné ${month===nowM()?'ce mois':'en '+mname(month)}</div><div class="row"><span class="big ${ok?'g':q.sav<0?'r':''}">${fmt(q.sav)}</span><b class="${ok?'g':q.sav<0?'r':''}">${rate(q.doneRate)}</b></div>
+ <div class="bar"><i style="width:${q.target>0?Math.max(0,Math.min(100,q.sav/q.target*100)):0}%"></i></div>
+ ${q.inc?line('Objectif ('+S.goal+' % de tes revenus)',fmt(q.target)):''}
+ <div class="m">${!q.inc?'Ajoute tes revenus dans Saisie.':ok?'Objectif atteint ✓'+(gap<-1?' avec '+fmt(-gap)+' de plus':''):pending&&extra>1?fmt(pending)+' de virements automatiques à venir, puis '+fmt(extra)+' à ajouter.':pending?'Tes virements automatiques suffiront ('+fmt(pending)+' à venir).':(month<nowM()?'Il manquait ':'Encore ')+fmt(gap)+' pour atteindre l’objectif.'}</div></div>
  ${gameCard()}
- ${envCard(q)}
- <div class="card">${line('Revenus',fmt(q.inc),'g')}${line('Prélèvements fixes et prêts','− '+fmt(q.fix))}${line(q.daily>q.vr?'Quotidien (budget prévu)':'Quotidien (dépensé)','− '+fmt(q.daily))}${line('Épargne possible',fmt(q.can),q.can<0?'r':'g')}</div>
- ${ms.length?`<div class="card"><div class="m">Historique : possible (clair) et réalisé (foncé)</div><div class="chart">${ms.map(([m,x])=>`<div class="pair"><i style="height:${Math.max(0,x.can)/max*100}%;background:var(--f)"></i><i style="height:${x.sav/max*100}%;background:var(--a)"></i><span>${name(m)}</span></div>`).join('')}</div>
- <table><tr><th>Mois</th><th>Possible</th><th>Réalisé</th><th>Cumul</th></tr>${hist.map(([m,x,c])=>`<tr><td>${name(m)} ${m.slice(2,4)}</td><td>${rate(x.canRate)}</td><td class="${x.doneRate>=S.goal?'g':'r'}">${rate(x.doneRate)}</td><td>${fmt(c)}</td></tr>`).join('')}</table></div>`:''}`}
+ <div class="card">${line('Revenus',fmt(q.inc),'g')}${line('Coûts fixes et prêts','− '+fmt(q.fix))}</div>
+ <div class="card"><div class="m">Épargne du mois par support</div>${Object.keys(SUP).map(k=>{const x=bySup(k,month);return line('<em style="background:'+SUP[k][1]+'"></em>'+SUP[k][0],(x>0?'+ ':'')+fmt(x),x<0?'r':x>0?'g':'m')}).join('')}</div>
+ ${ms.length?`<div class="card"><div class="m">Historique : objectif (clair) et épargné (foncé)</div><div class="chart">${ms.map(([m,x])=>`<div class="pair"><i style="height:${x.target/max*100}%;background:var(--f)"></i><i style="height:${x.sav/max*100}%;background:var(--a)"></i><span>${name(m)}</span></div>`).join('')}</div>
+ <table><tr><th>Mois</th><th>Épargné</th><th>Taux</th><th>Cumul</th></tr>${hist.map(([m,x,c])=>`<tr><td>${name(m)} ${m.slice(2,4)}</td><td>${fmt(x.sav)}</td><td class="${x.doneRate>=S.goal?'g':'r'}">${rate(x.doneRate)}</td><td>${fmt(c)}</td></tr>`).join('')}</table></div>`:''}`}
 function appearance(){const chips=(o,attr,cur)=>`<div class="chips">${Object.entries(o).map(([k,x])=>`<button type="button" data-${attr}="${k}" class="${cur===k?'on':''}">${x[0]}</button>`).join('')}</div>`;
  return`<div class="card"><b>Couleurs</b>${chips(THEMES,'theme',S.theme||'marine')}<p><b>Police</b></p>${chips(FONTS,'font',S.font||'sys')}</div>`}
 const fld=(n,t,v,x='inputmode="decimal"')=>`<label class="m">${t}</label><input name="${n}" ${x} value="${v??''}">`;
@@ -246,7 +240,7 @@ function goalCards(edit){const G=S.goals||[];if(!G.length)return edit?'':'<div c
   ${edit?`<div class="row"><button class="s" data-gmod="${g.id}">Modifier</button><button class="s" data-gdel="${g.id}">Supprimer</button></div>`:''}</div>`}).join('')}
 function yearCard(){const y=month.slice(0,4),ms=[...Array(12)].map((_,k)=>y+'-'+String(k+1).padStart(2,'0')).filter(m=>m<=nowM()&&sum('in',m)>0);
  const a=f=>ms.reduce((t,m)=>t+f(m),0),inc=a(m=>sum('in',m)),sv=a(m=>sum('sav',m));
- return`<div class="card"><div class="m">Bilan annuel ${y} (${ms.length} mois saisis)</div>${line('Revenus',fmt(inc))}${line('Charges et prêts',fmt(a(m=>stats(m).fix)))}${line('Dépenses du quotidien',fmt(a(m=>sum('var',m))))}${line('Épargné',fmt(sv),'g')}${line('Taux d’épargne',inc?pc(sv/inc*100):'—')}</div>`}
+ return`<div class="card"><div class="m">Bilan annuel ${y} (${ms.length} mois saisis)</div>${line('Revenus',fmt(inc))}${line('Coûts fixes et prêts',fmt(a(m=>stats(m).fix)))}${line('Épargné',fmt(sv),'g')}${line('Taux d’épargne',inc?pc(sv/inc*100):'—')}</div>`}
 async function share(name,text,type,b){const f=new File([text],name,{type});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name});return true}catch(e){b.textContent='Envoi annulé ou impossible ici'}}
  else if(window.claude)b.textContent='Disponible dans la version installée';
@@ -271,23 +265,21 @@ const mname=(m,o={month:'long',year:'numeric'})=>new Date(m+'-15').toLocaleDateS
 
 /* ---- compte rendu : chaque monnaie séparément, sans conversion */
 function inCur(c,f){const o=S.cur;S.cur=c;try{return f()}finally{S.cur=o}}
-function side(c){return inCur(c,()=>{const has=t=>list(t).filter(i=>i.cur===c).reduce((a,i)=>a+monthly(i),0),env=S.env?.c===c?S.env.a:0,spent=has('var'),L=(S.loans||[]).filter(l=>l.cur===c);
+function side(c){return inCur(c,()=>{const has=t=>list(t).filter(i=>i.cur===c).reduce((a,i)=>a+monthly(i),0),L=(S.loans||[]).filter(l=>l.cur===c);
  const sups=Object.keys(SUP).filter(k=>SUP[k][2]===c).map(k=>[SUP[k][0],INV.includes(k)?valueAt(k,nowM())+bySup(k,nowM()):balance(k)]);
  const acc=(c==='EUR'?S.acc?.fr:S.acc?.ch)||0,debts=L.map(l=>[l.name,loanAt(l,nowM()).b]);
- const inc=has('in'),fix=has('fix'),loan=L.reduce((a,l)=>a+loanAt(l,month).paid,0),daily=month>=nowM()?Math.max(env,spent):(spent||env),sav=has('sav')-has('out');
+ const inc=has('in'),fix=has('fix'),loan=L.reduce((a,l)=>a+loanAt(l,month).paid,0),sav=has('sav')-has('out');
  const plus=acc+sups.reduce((a,x)=>a+x[1],0),minus=debts.reduce((a,x)=>a+x[1],0);
- return{acc,sups,debts,plus,minus,net:plus-minus,inc,fix,loan,daily,sav,left:inc-fix-loan-daily-sav}})}
+ return{acc,sups,debts,plus,minus,net:plus-minus,inc,fix,loan,sav}})}
 function report(){const h=side('CHF'),e=side('EUR'),neg=(n,c)=>n?'− '+money(n,c):money(0,c);
  const tr=(n,a,b,cl='')=>`<tr class="${cl}"><td>${n}</td><td>${a}</td><td>${b}</td></tr>`,M=(f,n)=>tr(n,money(f(h),'CHF'),money(f(e),'EUR'));
  const head='<tr><th></th><th>CHF</th><th>EUR</th></tr>',own=(x,c)=>x.map(([n,v])=>tr(esc(n),c==='CHF'?money(v,c):'',c==='EUR'?money(v,c):'')).join('');
  const debt=(x,c)=>x.map(([n,v])=>tr(esc(n),c==='CHF'?neg(v,c):'',c==='EUR'?neg(v,c):'')).join('');
- const chf=h.net+e.net/S.rate;let tip='';
- if(e.left<-1&&h.left>0)tip=`Il te manque ${money(-e.left,'EUR')} côté euros : change environ ${money(-e.left/S.rate,'CHF')}.`;
- if(h.left<-1&&e.left>0)tip=`Il te manque ${money(-h.left,'CHF')} côté francs : change environ ${money(-h.left*S.rate,'EUR')}.`;
+ const chf=h.net+e.net/S.rate;
  return`<div class="card"><b>Ce que tu possèdes aujourd’hui</b><div class="duo gap"><div><div class="m">En francs</div><div class="big">${money(h.net,'CHF')}</div></div><div><div class="m">En euros</div><div class="big">${money(e.net,'EUR')}</div></div></div>
  <div class="m">Net des prêts, chaque montant dans sa monnaie, sans conversion.</div>
  <table class="rep">${head}${tr('Comptes courants',money(h.acc,'CHF'),money(e.acc,'EUR'))}${own(h.sups,'CHF')}${own(e.sups,'EUR')}${debt(h.debts,'CHF')}${debt(e.debts,'EUR')}${tr('Net',money(h.net,'CHF'),money(e.net,'EUR'),'tot')}</table></div>
- <div class="card"><b>Mouvements de ${mname(month)}</b><table class="rep">${head}${M(x=>x.inc,'Revenus')}${tr('Charges fixes',neg(h.fix,'CHF'),neg(e.fix,'EUR'))}${tr('Prêts',neg(h.loan,'CHF'),neg(e.loan,'EUR'))}${tr('Quotidien',neg(h.daily,'CHF'),neg(e.daily,'EUR'))}${tr('Épargne',neg(h.sav,'CHF'),neg(e.sav,'EUR'))}${tr('Reste',money(h.left,'CHF'),money(e.left,'EUR'),'tot')}</table>${tip?`<p class="tip">${tip}</p>`:''}</div>
+ <div class="card"><b>Mouvements de ${mname(month)}</b><table class="rep">${head}${M(x=>x.inc,'Revenus')}${tr('Coûts fixes',neg(h.fix,'CHF'),neg(e.fix,'EUR'))}${tr('Prêts',neg(h.loan,'CHF'),neg(e.loan,'EUR'))}${tr('Épargne',money(h.sav,'CHF'),money(e.sav,'EUR'))}</table></div>
  <div class="card"><b>Tout réuni</b>${line('En francs',money(chf,'CHF'))}${line('En euros',money(chf*S.rate,'EUR'))}<div class="m">Avec 1 CHF = ${String(S.rate).replace('.',',')} EUR ${S.rateDate?'(cours du '+S.rateDate+')':'(à vérifier dans ⚙️)'}</div></div>`}
 
 /* ---- calendrier */
@@ -321,15 +313,15 @@ function tier(){return inCur('CHF',()=>{const w=worth(),v=w.sv+w.iv,k=STEPS.filt
 const dots=()=>`<div class="dots">${[...Array(12)].map((_,k)=>shift(nowM(),k-11)).map(m=>`<div class="${hit(m)?'ok':m===nowM()?'wait':sum('in',m)>0?'no':''}"><i></i><span>${mname(m,{month:'narrow'})}</span></div>`).join('')}</div>`;
 const steps=t=>`${line('<b>Palier '+t.k+'</b>',t.hi?'prochain : '+money(t.hi,'CHF'):'dernier palier atteint')}<div class="bar"><i style="width:${t.pct}%;background:var(--a)"></i></div>`;
 function gameCard(){const t=tier(),r=series();return`<div class="card">${line('🔥 Série',r.now+' mois')}${dots()}${steps(t)}<div class="m">${t.hi?'Encore '+money(t.left,'CHF')+(t.eta?', environ '+t.eta+' mois à ton rythme':''):''}</div></div>`}
-function badges(){const r=series(),done=[...Array(24)].map((_,k)=>shift(nowM(),-k-1)).filter(m=>sum('in',m)>0),cost=done.slice(0,3).reduce((a,m)=>a+stats(m).fix+plan(m).daily,0)/Math.max(1,Math.min(3,done.length)),w=worth();
- const all=done.some(m=>{const q=plan(m);return q.can>0&&q.sav>=q.can});
- return[['Premier mois à l’objectif',r.best>=1],['3 mois d’affilée',r.best>=3],['6 mois d’affilée',r.best>=6],['12 mois d’affilée',r.best>=12],['Tout ton possible épargné sur un mois',all],['3 mois de dépenses d’avance',cost>0&&w.sv/cost>=3],['6 mois de dépenses d’avance',cost>0&&w.sv/cost>=6],['Un prêt remboursé à moitié',(S.loans||[]).some(l=>loanAt(l,nowM()).b<=l.init/2)],['Un objectif atteint',(S.goals||[]).some(g=>g.saved>=g.target)],['Patrimoine net positif',S.items.length>0&&w.net>0]]}
+function badges(){const r=series(),done=[...Array(24)].map((_,k)=>shift(nowM(),-k-1)).filter(m=>sum('in',m)>0),cost=done.slice(0,3).reduce((a,m)=>a+stats(m).fix,0)/Math.max(1,Math.min(3,done.length)),w=worth();
+ const all=done.some(m=>{const q=plan(m);return q.target>0&&q.sav>=2*q.target});
+ return[['Premier mois à l’objectif',r.best>=1],['3 mois d’affilée',r.best>=3],['6 mois d’affilée',r.best>=6],['12 mois d’affilée',r.best>=12],['Le double de l’objectif sur un mois',all],['3 mois de coûts fixes d’avance',cost>0&&w.sv/cost>=3],['6 mois de coûts fixes d’avance',cost>0&&w.sv/cost>=6],['Un prêt remboursé à moitié',(S.loans||[]).some(l=>loanAt(l,nowM()).b<=l.init/2)],['Un objectif atteint',(S.goals||[]).some(g=>g.saved>=g.target)],['Patrimoine net positif',S.items.length>0&&w.net>0]]}
 function game(){const t=tier(),r=series(),B=badges(),mile=[3,6,12,24,36,60].find(x=>x>r.now);
  return`<div class="card"><div class="m">🔥 Série en cours</div><div class="big">${r.now} mois</div>${dots()}<div class="m">Un mois compte quand tu épargnes au moins ${S.goal} % de tes revenus. ${hit(nowM())?'Ce mois est validé.':'Ce mois n’est pas encore validé.'}</div>${line('Record',r.best+' mois')}${mile?line('Prochaine étape',mile+' mois'):''}</div>
  <div class="card"><div class="m">Épargne et placements</div><div class="big">${money(t.v,'CHF')}</div>${steps(t)}${t.hi?line('Reste à mettre',money(t.left,'CHF')):''}${t.eta?line('À ton rythme','environ '+t.eta+' mois'):''}
  <div class="steps">${STEPS.slice(0,Math.max(6,t.k+3)).map((x,k)=>`<span class="${k<t.k?'on':''}">${short(x)}</span>`).join('')}</div></div>
  <div class="card"><b>Réussites (${B.filter(x=>x[1]).length} sur ${B.length})</b>${B.map(([n,o])=>`<div class="row ${o?'':'m'}"><span>${n}</span><b class="${o?'g':''}">${o?'✓':'à venir'}</b></div>`).join('')}</div>`}
-const VERSION='14 (29/12/2026)';
+const VERSION='17 (29/12/2026)';
 const span=d=>{const f=d.items.map(i=>i.from).sort();return d.items.length+' ligne'+(d.items.length>1?'s':'')+(f.length?', depuis '+mname(f[0]):'')};
 function settings(){return`<h3>Réglages</h3>
  <div class="card"><b>Mes données</b><p class="m">${span(S)}. Le fichier contient tout l’historique : revenus, charges, épargne, relevés, prêts, objectifs et réglages.</p>
@@ -390,11 +382,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='faceid'){faceUnlock();return}
  else if(b.id==='lockoff'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Sûr ?';return}delete S.lock;lockMsg='';save()}
  else if(b.id==='forgot'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tout effacer et repartir de zéro ?';return}try{localStorage.removeItem(KEY)}catch(e){}location.reload();return}
- else if(b.id==='demo'){if(!S.acc)S.acc={fr:2500,ch:4000,date:new Date().toLocaleDateString('fr-FR'),demo:true};S.goals=S.goals||[];if(!S.goals.length)S.goals.push({id:3,name:'Voyage',target:3000,saved:1200,cur:'EUR',date:shift(nowM(),6),demo:true});if(!S.env)S.env={a:900,c:'CHF',demo:true};S.loans=S.loans||[];if(!S.loans.length)S.loans.push({id:1,name:'Prêt étudiant',cur:'EUR',init:20000,left:12000,pay:250,rate:1,asof:month,start:shift(month,-5),demo:true},{id:2,name:'Prêt auto',cur:'EUR',init:25000,left:17000,pay:380,rate:4.5,asof:month,start:shift(month,-5),demo:true});let id=Date.now();const add=(type,name,amount,c,every,from,sp)=>S.items.push({id:id++,type,name,amount,cur:c,every,from,sup:sp,demo:true});
+ else if(b.id==='demo'){if(!S.acc)S.acc={fr:2500,ch:4000,date:new Date().toLocaleDateString('fr-FR'),demo:true};S.goals=S.goals||[];if(!S.goals.length)S.goals.push({id:3,name:'Voyage',target:3000,saved:1200,cur:'EUR',date:shift(nowM(),6),demo:true});S.loans=S.loans||[];if(!S.loans.length)S.loans.push({id:1,name:'Prêt étudiant',cur:'EUR',init:20000,left:12000,pay:250,rate:1,asof:month,start:shift(month,-5),demo:true},{id:2,name:'Prêt auto',cur:'EUR',init:25000,left:17000,pay:380,rate:4.5,asof:month,start:shift(month,-5),demo:true});let id=Date.now();const add=(type,name,amount,c,every,from,sp)=>S.items.push({id:id++,type,name,amount,cur:c,every,from,sup:sp,demo:true});
   const f=shift(month,-5);[['in','Salaire',6000,'CHF'],['fix','Loyer',1200,'EUR'],['fix','Assurance maladie',350,'CHF'],['fix','Abonnements',60,'EUR']].forEach(x=>add(x[0],x[1],x[2],x[3],1,f));
   add('sav','3a',600,'CHF',1,f,'a3');add('sav','PEA',300,'EUR',1,f,'pea');
-  for(let k=0;k<6;k++){const m=shift(f,k);add('var','Courses et sorties',[900,750,1100,800,950,720][k],'CHF',0,m);add('sav','Livret A',[200,300,100,250,150,300][k],'EUR',0,m,'liv');add('sav','Épargne CHF',[800,1000,500,900,700,1100][k],'CHF',0,m,'chf');if(k%2)add('sav','Compte-titres',500,'EUR',0,m,'cto')}S.items.forEach(i=>{const d={Salaire:25,Loyer:3,'Assurance maladie':1,Abonnements:12,'3a':26,PEA:26}[i.name];if(i.demo&&d)i.day=d});S.loans.forEach(l=>{if(l.demo)l.day=l.id===1?5:10});S.val=S.val||{};if(!S.val[month])S.val[month]={a3:3710,pea:1850,cto:1560,demo:true};save()}
- else if(b.id==='nodemo'){if(S.acc?.demo)delete S.acc;S.goals=(S.goals||[]).filter(g=>!g.demo);if(S.env?.demo)delete S.env;S.items=S.items.filter(i=>!i.demo);S.loans=(S.loans||[]).filter(l=>!l.demo);for(const m in S.val||{})if(S.val[m].demo)delete S.val[m];save()}
+  for(let k=0;k<6;k++){const m=shift(f,k);add('sav','Livret A',[200,300,100,250,150,300][k],'EUR',0,m,'liv');add('sav','Épargne CHF',[800,1000,500,900,700,1100][k],'CHF',0,m,'chf');if(k%2)add('sav','Compte-titres',500,'EUR',0,m,'cto')}S.items.forEach(i=>{const d={Salaire:25,Loyer:3,'Assurance maladie':1,Abonnements:12,'3a':26,PEA:26}[i.name];if(i.demo&&d)i.day=d});S.loans.forEach(l=>{if(l.demo)l.day=l.id===1?5:10});S.val=S.val||{};if(!S.val[month])S.val[month]={a3:3710,pea:1850,cto:1560,demo:true};save()}
+ else if(b.id==='nodemo'){if(S.acc?.demo)delete S.acc;S.goals=(S.goals||[]).filter(g=>!g.demo);S.items=S.items.filter(i=>!i.demo);S.loans=(S.loans||[]).filter(l=>!l.demo);for(const m in S.val||{})if(S.val[m].demo)delete S.val[m];save()}
  else return;render()});
 document.addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
  if(e.target.id==='pin'){hash(d.code,S.lock.salt).then(h=>{if(h===S.lock.hash){unlocked=true;lockMsg=''}else lockMsg='Code incorrect';render()});return}
@@ -412,7 +404,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEnt
  S.items.push({id:Date.now(),type:d.type,name:d.name.trim()||(d.type==='sav'||d.type==='out'?SUP[d.sup][0]:TYPES[d.type]),sup:d.type==='sav'||d.type==='out'?d.sup:undefined,amount:a,cur:d.cur,every:d.type==='out'?0:+d.every,day:+d.day||undefined,from:month});save();render()});
 document.addEventListener('change',e=>{const t=e.target,f=t.form;
  if(f&&f.id==='add'){if(t.name==='type'){f.sup.hidden=t.value!=='sav'&&t.value!=='out';if(t.value==='out')f.every.value='0';if(!f.sup.hidden)f.cur.value=SUP[f.sup.value][2]}if(t.name==='sup')f.cur.value=SUP[t.value][2]}
- if(t.dataset.env){const a=t.dataset.env==='a'?num(t.value):S.env?.a,c=t.dataset.env==='c'?t.value:(S.env?.c||'EUR');S.env=a>0?{a,c}:undefined;save();return}
+
  if(t.dataset.open){const n=num(t.value);S.open=S.open||{};S.open[t.dataset.open]=n>0?n:0;save()}
  if(t.id==='goal'&&+t.value>0){S.goal=+t.value;save()}
  if(t.id==='rate'&&num(t.value)>0){S.rate=num(t.value);S.rateDate='';S.manual=true;save()}
